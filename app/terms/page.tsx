@@ -49,7 +49,11 @@ export default function TermsAndConditions() {
         <div>
           <h2 className="text-xl font-bold text-white mb-2">6. Contact Information</h2>
           <p className="text-sm">For any inquiries regarding these Terms & Conditions, please contact us at:</p>
-          <p className="font-semibold text-emerald-400 mt-1 text-sm">Email: ganithamithura52@gmail.com</p>
+          <div className="mt-2 space-y-1 text-sm font-semibold text-emerald-400">
+            <p>Email: ganithamithura52@gmail.com</p>
+            <p>Phone: +94 775359767</p>
+            <p>Address: No:223, Thorakolayaya, Mulendiyawala, Embilipitiya</p>
+          </div>
         </div>
       </section>
     </main>

@@ -12,52 +12,58 @@ export async function POST(req: Request) {
       );
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanOtp = String(otp).trim();
+    if (newPassword.length < 6) {
+      return NextResponse.json(
+        { success: false, message: "නව මුරපදය අවම වශයෙන් අක්ෂර 6ක් විය යුතුය." },
+        { status: 400 }
+      );
+    }
 
+    const cleanEmail = email.trim().toLowerCase();
     const userRef = adminDb.collection("users").doc(cleanEmail);
     const userSnap = await userRef.get();
 
     if (!userSnap.exists) {
       return NextResponse.json(
-        { success: false, message: "ගිණුමක් හමු නොවීය." },
+        { success: false, message: "ගිණුම හමු නොවීය." },
         { status: 404 }
       );
     }
 
     const userData = userSnap.data();
 
-    // OTP Expiry check
-    if (userData?.otpExpiresAt && Date.now() > userData.otpExpiresAt) {
+    // OTP නිවැරදිදැයි පරීක්ෂා කිරීම
+    if (!userData?.resetOtp || userData.resetOtp !== otp.trim()) {
       return NextResponse.json(
-        { success: false, message: "OTP කේතයේ කාලය ඉකුත් වී ඇත. නැවත උත්සාහ කරන්න." },
+        { success: false, message: "ඇතුළත් කළ OTP කේතය වැරදියයි!" },
         { status: 400 }
       );
     }
 
-    // OTP match check
-    if (String(userData?.otp).trim() !== cleanOtp) {
+    // OTP කල්ඉක්මවා ඇත්දැයි පරීක්ෂා කිරීම
+    if (!userData?.resetOtpExpiresAt || Date.now() > userData.resetOtpExpiresAt) {
       return NextResponse.json(
-        { success: false, message: "ඇතුළත් කළ OTP එක වැරදියයි!" },
+        { success: false, message: "OTP කේතය කල්ඉක්මවා ඇත. නැවත OTP එකක් ලබාගන්න." },
         { status: 400 }
       );
     }
 
-    // Password Update කර OTP ඉවත් කිරීම
+    // Firestore හි නව Password එක Update කිරීම
     await userRef.update({
       password: newPassword,
-      otp: null,
-      otpExpiresAt: null,
+      isVerified: true,
+      resetOtp: null,
+      resetOtpExpiresAt: null,
     });
 
     return NextResponse.json({
       success: true,
-      message: "මුරපදය සාර්ථකව වෙනස් කරන ලදී! දැන් ඔබට Login විය හැක.",
+      message: "මුරපදය සාර්ථකව වෙනස් කරන ලදී!",
     });
   } catch (error: any) {
-    console.error("Reset Password API Error:", error);
+    console.error("RESET PASSWORD ERROR:", error);
     return NextResponse.json(
-      { success: false, message: error.message || "දෝෂයක් සිදුවිය." },
+      { success: false, message: error.message || "මුරපදය වෙනස් කිරීමට නොහැකි විය." },
       { status: 500 }
     );
   }

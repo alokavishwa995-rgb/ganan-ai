@@ -65,7 +65,11 @@ export default function RefundPolicy() {
           <p className="text-sm">
             To submit a refund request, please email our support team with your registered email address and transaction ID:
           </p>
-          <p className="font-bold text-emerald-400 mt-1 text-sm">Email: ganithamithura52@gmail.com</p>
+          <div className="mt-2 space-y-1 text-sm font-semibold text-emerald-400">
+            <p>Email: ganithamithura52@gmail.com</p>
+            <p>Phone: +94 775359767</p>
+            <p>Address: No:223, Thorakolayaya, Mulendiyawala, Embilipitiya</p>
+          </div>
         </div>
 
       </section>
