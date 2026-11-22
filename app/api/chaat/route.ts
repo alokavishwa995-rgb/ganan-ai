@@ -48,7 +48,7 @@ export async function GET(req: Request) {
 // ----------------------------------------------------
 export async function POST(req: Request) {
   try {
-    const { messages, userEmail, isPro } = await req.json();
+    const { messages, userEmail } = await req.json();
 
     if (!userEmail) {
       return new Response("කරුණාකර පළමුව Email එකෙන් Log වන්න.", { status: 401 });
@@ -61,15 +61,51 @@ export async function POST(req: Request) {
       return new Response("ප්‍රශ්නයක් ඇතුළත් කර නැත.", { status: 400 });
     }
 
-    // 1. Live Firestore Database එකෙන් User PRO ද යන්න පරීක්ෂා කිරීම
+    // 1. Live Firestore Database එකෙන් User PRO ද සහ දින 30 ඉවරද යන්න පරීක්ෂා කිරීම
     const userRef = adminDb.collection("users").doc(cleanEmail);
     const userSnap = await userRef.get();
     const userData = userSnap.data();
 
-    const isProUser =
-      isPro === true ||
-      userData?.isPaid === true ||
-      userData?.plan === "pro";
+    let isProUser = false;
+
+    if (userData?.isPaid === true || userData?.plan === "pro") {
+      let expiryMillis: number | null = null;
+
+      if (userData.packageExpiry) {
+        expiryMillis =
+          typeof userData.packageExpiry.toMillis === "function"
+            ? userData.packageExpiry.toMillis()
+            : new Date(userData.packageExpiry).getTime();
+      } else if (userData.lastPaymentDate || userData.updatedAt) {
+        const baseRaw = userData.lastPaymentDate || userData.updatedAt;
+        const baseTime =
+          typeof baseRaw?.toMillis === "function"
+            ? baseRaw.toMillis()
+            : new Date(baseRaw).getTime();
+        if (!isNaN(baseTime)) {
+          expiryMillis = baseTime + 30 * 24 * 60 * 60 * 1000;
+        }
+      }
+
+      if (expiryMillis && Date.now() > expiryMillis) {
+        // ⏰ දින 30 ඉවරයි! Database එක Auto Free Plan එකට මාරු කිරීම
+        isProUser = false;
+        await userRef.set(
+          {
+            plan: "free",
+            isPaid: false,
+            limits: {
+              maxDailyQuestions: 1,
+              maxDailyScans: 1,
+              maxMonthlyPapers: 1,
+            },
+          },
+          { merge: true }
+        );
+      } else {
+        isProUser = true;
+      }
+    }
 
     // 2. FREE පරිශීලකයින් සඳහා පමණක් Limit Check එක සිදු කිරීම (PRO අයට Unlimited)
     if (!isProUser) {
@@ -80,18 +116,18 @@ export async function POST(req: Request) {
       }
     }
 
-    // 3. Vercel AI SDK හරහා gemini-1.5-flash Model එකෙන් Stream කිරීම
+    // 3. Vercel AI SDK හරහා Stream කිරීම
     const result = streamText({
       model: google('gemini-3.6-flash'),
       system: `ඔබ ශ්‍රී ලංකා අ.පො.ස. සාමාන්‍ය පෙළ (O/L) ගණිත ගුරුවරයා වන 'ගණිත මිතුරා' ය.
 
       ප්‍රධාන නීති:
-      1. ළමයා අසන ප්‍රශ්නයට පමණක් සෘජුව, කෙටියෙන් සහ පියවරෙන් පියවර පිළිතුරු දෙන්න.
-      2. කිසිම විටෙක මුළු අභ්‍යාස පිටු හෝ දීර්ඝ පෙළපොත් කොටස් එකවර Chat එකට කොපි කර එවන්න එපා!
-      3. ළමයා "ගණන් කියල දෙන්න" වැනි පොදු දෙයක් ඇහුවොත්, "ඔයාට අද කුමන පාඩමෙන්ද ගණන් හදන්න ඕන?" කියා අසා, එක සුළු උදාහරණ ගණනක් පමණක් ඉදිරිපත් කරන්න.
-      4. ගණිතමය සූත්‍ර ලියන විට KaTeX/LaTeX ආකෘතිය ($...$ හෝ $$...$$) භාවිත කරන්න.
-      5. 100% මිත්‍රශීලී සිංහල භාෂාවෙන් පමණක් පිළිතුරු දෙන්න.
-      6. ජ්‍යාමිතිය හෝ රූපසටහනක් අවශ්‍යම නම් පමණක් පිරිසිදු SVG කේතය [[SVG: <svg>...</svg>]] ලෙස අගට එක් කරන්න.`,
+1. ළමයා අසන ප්‍රශ්නයට පමණක් සෘජුව, කෙටියෙන් සහ පියවරෙන් පියවර පිළිතුරු දෙන්න.
+2. කිසිම විටෙක මුළු අභ්‍යාස පිටු හෝ දීර්ඝ පෙළපොත් කොටස් එකවර Chat එකට කොපි කර එවන්න එපා!
+3. ළමයා "ගණන් කියල දෙන්න" වැනි පොදු දෙයක් ඇහුවොත්, "ඔයාට අද කුමන පාඩමෙන්ද ගණන් හදන්න ඕන?" කියා අසා, එක සුළු උදාහරණ ගණනක් පමණක් ඉදිරිපත් කරන්න.
+4. ගණිතමය සූත්‍ර ලියන විට KaTeX/LaTeX ආකෘතිය ($...$ හෝ $$...$$) භාවිත කරන්න.
+5. 100% මිත්‍රශීලී සිංහල භාෂාවෙන් පමණක් පිළිතුරු දෙන්න.
+6. ජ්‍යාමිතිය හෝ රූපසටහනක් අවශ්‍යම නම් පමණක් පිරිසිදු SVG කේතය [[SVG: <svg>...</svg>]] ලෙස අගට එක් කරන්න.`,
       messages,
       async onFinish({ text }) {
         // AI එකෙන් පිළිතුර සම්පූර්ණ වූ පසු Firestore එකට Save කිරීම

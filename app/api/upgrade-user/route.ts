@@ -10,20 +10,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Email missing" }, { status: 400 });
     }
 
-    const expiryDate = new Date();
-    expiryDate.setDate(expiryDate.getDate() + 30); 
-    const currentMonthStr = new Date().toISOString().slice(0, 7);
-    const currentDayStr = new Date().toISOString().slice(0, 10);
+    const cleanEmail = email.trim().toLowerCase();
+    const now = new Date();
+    const expiryDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000); // හරියටම දින 30ක්
+    const currentMonthStr = now.toISOString().slice(0, 7);
+    const currentDayStr = now.toISOString().slice(0, 10);
 
-    const userRef = adminDb.collection("users").doc(email);
+    const userRef = adminDb.collection("users").doc(cleanEmail);
 
-    // Database එක Auto Pro වලට Update කරනවා
     await userRef.set(
       {
+        email: cleanEmail,
         plan: "pro",
         isPaid: true,
         packageExpiry: Timestamp.fromDate(expiryDate),
-        lastPaymentDate: Timestamp.fromDate(new Date()),
+        lastPaymentDate: Timestamp.fromDate(now),
         dailyUsage: {
           askQuestions: 0,
           photoScans: 0,
@@ -39,12 +40,15 @@ export async function POST(req: Request) {
           maxDailyQuestions: 50,
           maxDailyScans: 50,
           maxMonthlyPapers: 10,
-        }
+        },
       },
       { merge: true }
     );
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      expiresAt: expiryDate.toISOString(),
+    });
   } catch (err: any) {
     console.error("Upgrade Error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });

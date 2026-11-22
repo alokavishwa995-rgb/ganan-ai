@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { image, userEmail, isPro } = body;
+    const { image, userEmail } = body;
 
     if (!userEmail) {
       return NextResponse.json(
@@ -36,15 +36,51 @@ export async function POST(req: Request) {
 
     const cleanEmail = userEmail.trim().toLowerCase();
 
-    // 🎯 1. Live Firestore Database එකෙන් User ගේ PRO status සෘජුව පරීක්ෂා කිරීම
+    // 🎯 1. Live Firestore Database එකෙන් User ගේ PRO status සහ දින 30 ඉවරද යන්න පරීක්ෂා කිරීම
     const userRef = adminDb.collection("users").doc(cleanEmail);
     const userSnap = await userRef.get();
     const userData = userSnap.data();
 
-    const isProUser =
-      isPro === true ||
-      userData?.isPaid === true ||
-      userData?.plan === "pro";
+    let isProUser = false;
+
+    if (userData?.isPaid === true || userData?.plan === "pro") {
+      let expiryMillis: number | null = null;
+
+      if (userData.packageExpiry) {
+        expiryMillis =
+          typeof userData.packageExpiry.toMillis === "function"
+            ? userData.packageExpiry.toMillis()
+            : new Date(userData.packageExpiry).getTime();
+      } else if (userData.lastPaymentDate || userData.updatedAt) {
+        const baseRaw = userData.lastPaymentDate || userData.updatedAt;
+        const baseTime =
+          typeof baseRaw?.toMillis === "function"
+            ? baseRaw.toMillis()
+            : new Date(baseRaw).getTime();
+        if (!isNaN(baseTime)) {
+          expiryMillis = baseTime + 30 * 24 * 60 * 60 * 1000;
+        }
+      }
+
+      if (expiryMillis && Date.now() > expiryMillis) {
+        // ⏰ දින 30 ඉවරයි! Database එක Auto Free Plan එකට මාරු කිරීම
+        isProUser = false;
+        await userRef.set(
+          {
+            plan: "free",
+            isPaid: false,
+            limits: {
+              maxDailyQuestions: 1,
+              maxDailyScans: 1,
+              maxMonthlyPapers: 1,
+            },
+          },
+          { merge: true }
+        );
+      } else {
+        isProUser = true;
+      }
+    }
 
     // 🛑 2. Photo Scan Limit Check එක සිදු කරන්නේ FREE පරිශීලකයින්ට පමණි (PRO අයට Unlimited)
     if (!isProUser) {
@@ -52,7 +88,7 @@ export async function POST(req: Request) {
       if (!limitCheck.allowed) {
         return NextResponse.json(
           { error: limitCheck.message },
-          { status: 429 } // Limit එක පැන්න විට status 429 යවයි
+          { status: 429 }
         );
       }
     }
@@ -63,21 +99,21 @@ export async function POST(req: Request) {
       Follow these rules exactly:
       
       FORMATTING RULES (MUST FOLLOW):
-      1. NEVER use LaTeX, '$', '\\frac', or any math formatting symbols.
-      2. USE ONLY PLAIN TEXT.
-      3. For fractions, write as 'a/b' (e.g., 26/25).
-      4. For multiplication use '*' or 'x', for powers use '^2'.
-      5. NO conversational filler, no introductions, no 'baila'.
-      6. For angles, ALWAYS use the degree symbol '°' immediately after the number (e.g., 70°, y°). NEVER write the word 'degrees' and NEVER use the caret symbol '^' for degrees.
-      7. For naming angles with three letters, ALWAYS place a circumflex hat over the middle letter in plain text, like A B̂ C or P Q̂ R. NEVER use LaTeX like \\hat{} or \\angle.
-      8. For square roots, ALWAYS use the radical symbol '√' (Unicode) immediately followed by the number or expression in parentheses. Example: AC = √100. NEVER write Sinhalese words like 'වර්ගමූලය' or English words like 'sqrt'.
+1. NEVER use LaTeX, '$', '\\frac', or any math formatting symbols.
+2. USE ONLY PLAIN TEXT.
+3. For fractions, write as 'a/b' (e.g., 26/25).
+4. For multiplication use '*' or 'x', for powers use '^2'.
+5. NO conversational filler, no introductions, no 'baila'.
+6. For angles, ALWAYS use the degree symbol '°' immediately after the number (e.g., 70°, y°). NEVER write the word 'degrees' and NEVER use the caret symbol '^' for degrees.
+7. For naming angles with three letters, ALWAYS place a circumflex hat over the middle letter in plain text, like A B̂ C or P Q̂ R. NEVER use LaTeX like \\hat{} or \\angle.
+8. For square roots, ALWAYS use the radical symbol '√' (Unicode) immediately followed by the number or expression in parentheses. Example: AC = √100. NEVER write Sinhalese words like 'වර්ගමූලය' or English words like 'sqrt'.
       
       OUTPUT RULES:
-      1. Provide clear, simple, step-by-step mathematical solutions in Sinhala language based ONLY on the problem in the image.
-      2. If a diagram is needed to explain the solution better, generate valid HTML <svg> code at the end of your response inside [[SVG: <svg>...</svg>]] tag.
+1. Provide clear, simple, step-by-step mathematical solutions in Sinhala language based ONLY on the problem in the image.
+2. If a diagram is needed to explain the solution better, generate valid HTML <svg> code at the end of your response inside [[SVG: <svg>...</svg>]] tag.
     `;
 
-    // 🎯 4. Vercel AI SDK හරහා gemini-1.5-flash භාවිතයෙන් Image Stream කිරීම
+    // 🎯 4. Vercel AI SDK හරහා Image Stream කිරීම
     const result = streamText({
       model: google('gemini-3.6-flash'),
       messages: [
