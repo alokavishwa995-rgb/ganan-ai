@@ -4,6 +4,7 @@ import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import BottomNav from "@/components/BottomNav";
+import InstallAlertModal from "@/components/InstallAlertModal";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -47,6 +48,8 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 transition-colors duration-300 relative">
         <ThemeProvider>
           <AuthProvider>
+            {/* App එක install කරගැනීමට පෙන්වන Alert Modal එක */}
+            <InstallAlertModal />
             <main className="flex-1">
               {children}
             </main>
